@@ -10,6 +10,12 @@ RUN mvn -q -B package -DskipTests
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
+# A base Ubuntu do eclipse-temurin pode vir atras de patch de seguranca.
+# Atualiza os pacotes do sistema para pegar o glibc corrigido e limpa o cache.
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --system --uid 1001 spring
 COPY --from=build /app/target/*.jar app.jar
 USER spring
