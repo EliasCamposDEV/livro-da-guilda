@@ -3,6 +3,7 @@ package com.eliascampos.usermanagement.user;
 import com.eliascampos.usermanagement.auth.EmailVerificationService;
 import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
+import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
 import com.eliascampos.usermanagement.exception.DuplicateEmailException;
 import com.eliascampos.usermanagement.exception.InvalidPasswordException;
 import com.eliascampos.usermanagement.exception.ResourceNotFoundException;
@@ -107,7 +108,9 @@ public class UserService {
                         user.isEmailVerified(),
                         user.isActive(),
                         user.getCreatedAt(),
-                        user.getUpdatedAt()));
+                        user.getUpdatedAt()),
+                auditService.findForUser(user.getId(), null, null, null, null, 50)
+                        .content().stream().map(AuditEventResponse::from).toList());
     }
 
     public PageResponse<UserResponse> findAll(String search, UserRole role, Boolean active, Pageable pageable) {

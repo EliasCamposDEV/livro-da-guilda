@@ -1,5 +1,10 @@
 package com.eliascampos.usermanagement.user;
 
+import com.eliascampos.usermanagement.audit.AuditAction;
+import com.eliascampos.usermanagement.audit.AuditEvent;
+import com.eliascampos.usermanagement.audit.AuditService;
+import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
+import com.eliascampos.usermanagement.audit.dto.CursorPage;
 import com.eliascampos.usermanagement.exception.ApiError;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
 import com.eliascampos.usermanagement.user.dto.MeExportResponse;
@@ -21,8 +26,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
 
 @Tag(name = "Conta", description = "Operações do usuário autenticado sobre si mesmo.")
 @SecurityRequirement(name = "bearerAuth")
@@ -31,9 +39,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class MeController {
 
     private final UserService userService;
+    private final AuditService auditService;
 
-    public MeController(UserService userService) {
+    public MeController(UserService userService, AuditService auditService) {
         this.userService = userService;
+        this.auditService = auditService;
     }
 
     @Operation(summary = "Exporta os dados da conta do usuário autenticado",
@@ -59,6 +69,33 @@ public class MeController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(body);
+    }
+
+    @Operation(summary = "Lista os eventos de auditoria do proprio usuario",
+            description = "Eventos em que o usuario autenticado e o alvo ou o autor. "
+                    + "Paginacao por cursor, igual ao /api/v1/audit, mas limitada ao proprio usuario.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Pagina de eventos com nextCursor"),
+            @ApiResponse(responseCode = "400", description = "Cursor ou limit invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @GetMapping("/audit")
+    public ResponseEntity<CursorPage<AuditEventResponse>> myAudit(
+            @RequestParam(required = false) AuditAction action,
+            @RequestParam(required = false) Instant from,
+            @RequestParam(required = false) Instant to,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "20") int limit,
+            Authentication authentication) {
+        CursorPage<AuditEvent> page = auditService.findForUser(
+                authentication.getName(), action, from, to, cursor, limit);
+        return ResponseEntity.ok(new CursorPage<>(
+                page.content().stream().map(AuditEventResponse::from).toList(),
+                page.nextCursor()));
     }
 
     @Operation(summary = "Troca a senha do usuário autenticado",

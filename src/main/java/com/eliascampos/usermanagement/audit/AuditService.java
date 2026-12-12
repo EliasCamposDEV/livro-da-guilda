@@ -115,11 +115,6 @@ public class AuditService {
 
     public CursorPage<AuditEvent> findAll(AuditAction action, String actorEmail, String targetUserId,
                                           Instant from, Instant to, String cursor, int limit) {
-        if (limit < 1 || limit > 50) {
-            throw new BusinessRuleException("limit deve estar entre 1 e 50");
-        }
-        AuditCursor after = cursor == null || cursor.isBlank() ? null : AuditCursor.decode(cursor);
-
         List<Criteria> filters = new ArrayList<>();
 
         if (action != null) {
@@ -137,17 +132,49 @@ public class AuditService {
         if (to != null) {
             filters.add(Criteria.where("timestamp").lte(to));
         }
+        return page(filters, cursor, limit);
+    }
+
+    /** Eventos em que o usuario e o alvo ou o autor; usado no self-service. */
+    public CursorPage<AuditEvent> findForUser(String userId, AuditAction action, Instant from, Instant to,
+                                              String cursor, int limit) {
+        String email = userRepository.findById(userId).map(User::getEmail).orElse(null);
+        List<Criteria> filters = new ArrayList<>();
+        Criteria own = email == null
+                ? Criteria.where("targetUserId").is(userId)
+                : new Criteria().orOperator(
+                        Criteria.where("targetUserId").is(userId),
+                        Criteria.where("actorEmail").is(email.toLowerCase(java.util.Locale.ROOT)));
+        filters.add(own);
+        if (action != null) {
+            filters.add(Criteria.where("action").is(action.name()));
+        }
+        if (from != null) {
+            filters.add(Criteria.where("timestamp").gte(from));
+        }
+        if (to != null) {
+            filters.add(Criteria.where("timestamp").lte(to));
+        }
+        return page(filters, cursor, limit);
+    }
+
+    // Cursor + consulta comuns; filtros de escopo ficam com quem chama.
+    private CursorPage<AuditEvent> page(List<Criteria> filters, String cursor, int limit) {
+        if (limit < 1 || limit > 50) {
+            throw new BusinessRuleException("limit deve estar entre 1 e 50");
+        }
+        AuditCursor after = cursor == null || cursor.isBlank() ? null : AuditCursor.decode(cursor);
+        List<Criteria> scoped = new ArrayList<>(filters);
         if (after != null) {
-            filters.add(new Criteria().orOperator(
+            scoped.add(new Criteria().orOperator(
                     Criteria.where("timestamp").lt(after.timestamp()),
                     new Criteria().andOperator(
                             Criteria.where("timestamp").is(after.timestamp()),
                             Criteria.where("_id").lt(new ObjectId(after.id())))));
         }
-
-        Criteria criteria = filters.isEmpty()
+        Criteria criteria = scoped.isEmpty()
                 ? new Criteria()
-                : new Criteria().andOperator(filters.toArray(Criteria[]::new));
+                : new Criteria().andOperator(scoped.toArray(Criteria[]::new));
         Query query = new Query(criteria)
                 .with(Sort.by(Sort.Order.desc("timestamp"), Sort.Order.desc("_id")))
                 .limit(limit + 1);
@@ -158,7 +185,6 @@ public class AuditService {
         String nextCursor = hasMore && !content.isEmpty()
                 ? AuditCursor.encode(content.get(content.size() - 1))
                 : null;
-
         return new CursorPage<>(content, nextCursor);
     }
 }
