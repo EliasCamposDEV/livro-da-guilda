@@ -1,9 +1,11 @@
 package com.eliascampos.usermanagement.user.dto;
 
+import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
 import com.eliascampos.usermanagement.user.UserRole;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
+import java.util.List;
 
 @Schema(description = "Exportacao dos dados da conta do usuario autenticado. Nao inclui segredos nem hashes.")
 public record MeExportResponse(
@@ -12,9 +14,16 @@ public record MeExportResponse(
         Instant exportedAt,
 
         @Schema(description = "Perfil da conta")
-        Profile profile
+        Profile profile,
+
+        @Schema(description = "Eventos de auditoria recentes em que o usuario e o alvo ou o autor (ate 50)")
+        List<AuditEventResponse> auditEvents
 
 ) {
+
+    public MeExportResponse {
+        auditEvents = auditEvents == null ? List.of() : List.copyOf(auditEvents);
+    }
 
     @Schema(description = "Dados de conta do proprio usuario")
     public record Profile(

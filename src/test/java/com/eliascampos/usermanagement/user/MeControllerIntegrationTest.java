@@ -225,6 +225,47 @@ class MeControllerIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void myAuditListsOnlyOwnEventsAndFiltersByAction() throws Exception {
+        User me = userRepository.save(new User(ORIGINAL_NAME, ORIGINAL_EMAIL, UserRole.USER,
+                passwordEncoder.encode(ORIGINAL_PASSWORD)));
+        User other = userRepository.save(new User("Outro Usuario", OTHER_EMAIL, UserRole.ADMIN,
+                passwordEncoder.encode("senha-outra")));
+        auditEventRepository.save(new AuditEvent(ORIGINAL_EMAIL, "USER", AuditAction.PASSWORD_CHANGED,
+                me.getId(), ORIGINAL_EMAIL, Map.of("field", "password"), "127.0.0.1"));
+        auditEventRepository.save(new AuditEvent(ORIGINAL_EMAIL, "USER", AuditAction.USER_LOGGED_OUT,
+                me.getId(), ORIGINAL_EMAIL, Map.of("field", "logout"), "127.0.0.1"));
+        auditEventRepository.save(new AuditEvent(OTHER_EMAIL, "ADMIN", AuditAction.USER_UPDATED,
+                other.getId(), OTHER_EMAIL, Map.of("field", "name"), "127.0.0.1"));
+
+        String token = login(ORIGINAL_EMAIL, ORIGINAL_PASSWORD);
+
+        MvcResult all = mockMvc.perform(get(ME + "/audit")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        var content = objectMapper.readTree(all.getResponse().getContentAsString()).get("content");
+        assertThat(content.size()).isEqualTo(2);
+        for (var event : content) {
+            assertThat(event.get("targetUserEmail").asText()).isEqualTo(ORIGINAL_EMAIL);
+        }
+
+        MvcResult filtered = mockMvc.perform(get(ME + "/audit")
+                        .param("action", "PASSWORD_CHANGED")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        var filteredContent = objectMapper.readTree(filtered.getResponse().getContentAsString()).get("content");
+        assertThat(filteredContent.size()).isEqualTo(1);
+        assertThat(filteredContent.get(0).get("action").asText()).isEqualTo("PASSWORD_CHANGED");
+    }
+
+    @Test
+    void myAuditRequiresAuthentication() throws Exception {
+        mockMvc.perform(get(ME + "/audit"))
+                .andExpect(status().isUnauthorized());
+    }
+
     private String login(String email, String password) throws Exception {
         String body = postLogin(email, password)
                 .andExpect(status().isOk())
