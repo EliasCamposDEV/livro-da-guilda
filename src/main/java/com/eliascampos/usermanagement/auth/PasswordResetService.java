@@ -2,6 +2,7 @@ package com.eliascampos.usermanagement.auth;
 
 import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
+import com.eliascampos.usermanagement.security.PasswordPolicyService;
 import com.eliascampos.usermanagement.user.User;
 import com.eliascampos.usermanagement.user.UserRepository;
 import com.mongodb.client.result.UpdateResult;
@@ -42,6 +43,7 @@ public class PasswordResetService {
     private final Optional<PasswordResetNotifier> notifier;
     private final Clock clock;
     private final Duration tokenTtl;
+    private final PasswordPolicyService passwordPolicy;
 
     public PasswordResetService(UserRepository userRepository,
                                 MongoTemplate mongoTemplate,
@@ -50,6 +52,7 @@ public class PasswordResetService {
                                 PasswordResetRateLimiter rateLimiter,
                                 Optional<PasswordResetNotifier> notifier,
                                 Clock clock,
+                                PasswordPolicyService passwordPolicy,
                                 @Value("${app.security.password-reset.token-ttl:PT15M}") Duration tokenTtl) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
@@ -58,6 +61,7 @@ public class PasswordResetService {
         this.rateLimiter = rateLimiter;
         this.notifier = notifier;
         this.clock = clock;
+        this.passwordPolicy = passwordPolicy;
         this.tokenTtl = tokenTtl;
     }
 
@@ -98,6 +102,7 @@ public class PasswordResetService {
     }
 
     public void resetPassword(String rawToken, String newPassword) {
+        passwordPolicy.validate(newPassword);
         String tokenHash = hashToken(rawToken);
         User user = userRepository.findByPasswordResetTokenHash(tokenHash)
                 .orElseThrow(InvalidPasswordResetTokenException::new);
