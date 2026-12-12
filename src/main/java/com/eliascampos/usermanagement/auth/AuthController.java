@@ -5,6 +5,7 @@ import com.eliascampos.usermanagement.auth.dto.LoginRequest;
 import com.eliascampos.usermanagement.auth.dto.RefreshRequest;
 import com.eliascampos.usermanagement.auth.dto.ResetPasswordRequest;
 import com.eliascampos.usermanagement.auth.dto.TokenResponse;
+import com.eliascampos.usermanagement.auth.dto.VerifyEmailRequest;
 import com.eliascampos.usermanagement.exception.ApiError;
 import com.eliascampos.usermanagement.security.AppUserDetails;
 import com.eliascampos.usermanagement.security.JwtService;
@@ -39,7 +40,7 @@ import java.util.Map;
 
 @Tag(name = "Autenticação", description = "Login, emissão de token, refresh e recuperação de senha")
 @RestController
-@RequestMapping(value = "/auth", produces = "application/json")
+@RequestMapping(value = {"/auth", "/api/v1/auth"}, produces = "application/json")
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
@@ -49,13 +50,17 @@ public class AuthController {
     private final PasswordResetService passwordResetService;
     private final RefreshRateLimiter refreshRateLimiter;
     private final AuditService auditService;
+    private final EmailVerificationService emailVerificationService;
     private final boolean singleSession;
+    private final boolean requireEmailVerification;
 
     public AuthController(AuthenticationManager authenticationManager, JwtService jwtService,
                           UserService userService, LoginRateLimiter loginRateLimiter,
                           PasswordResetService passwordResetService, RefreshRateLimiter refreshRateLimiter,
                           AuditService auditService,
-                          @Value("${app.security.single-session:true}") boolean singleSession) {
+                          EmailVerificationService emailVerificationService,
+                          @Value("${app.security.single-session:true}") boolean singleSession,
+                          @Value("${app.security.email-verification.require:false}") boolean requireEmailVerification) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.userService = userService;
@@ -63,7 +68,9 @@ public class AuthController {
         this.passwordResetService = passwordResetService;
         this.refreshRateLimiter = refreshRateLimiter;
         this.auditService = auditService;
+        this.emailVerificationService = emailVerificationService;
         this.singleSession = singleSession;
+        this.requireEmailVerification = requireEmailVerification;
     }
 
     @Operation(summary = "Autentica com e-mail e senha",
@@ -121,6 +128,12 @@ public class AuthController {
             }
             loginRateLimiter.reset(key);
 
+            if (requireEmailVerification && !principal.getUser().isEmailVerified()) {
+                auditService.recordForActor(AuditAction.LOGIN_FAILED, "system", null, emailKey,
+                        Map.of("reason", "EMAIL_NOT_VERIFIED"));
+                throw new EmailNotVerifiedException();
+            }
+
             // Um novo login derruba refresh tokens emitidos anteriormente, exceto na demo
             // compartilhada, onde isso invalidaria a sessao dos demais visitantes.
             if (singleSession) {
@@ -171,6 +184,35 @@ public class AuthController {
             refreshRateLimiter.record(key);
             throw ex;
         }
+    }
+
+    @Operation(summary = "Verifica o e-mail com o token",
+            description = "Consome um token de verificacao valido e marca o e-mail como verificado.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "E-mail verificado"),
+            @ApiResponse(responseCode = "400", description = "Corpo invalido ou token invalido/expirado",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/verify-email")
+    public Map<String, Boolean> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        emailVerificationService.verify(request.token());
+        return Map.of("verified", true);
+    }
+
+    @Operation(summary = "Reenvia a verificacao de e-mail",
+            description = "Gera um novo token para o usuario autenticado, invalidando o anterior. Nao devolve o token.")
+    @SecurityRequirement(name = "bearerAuth")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Verificacao reenviada"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/resend-verification")
+    @ResponseStatus(HttpStatus.OK)
+    public void resendVerification(Authentication authentication) {
+        emailVerificationService.resend(authentication.getName());
     }
 
     @Operation(summary = "Solicita a redefinicao de senha",

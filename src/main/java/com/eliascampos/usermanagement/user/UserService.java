@@ -1,5 +1,6 @@
 package com.eliascampos.usermanagement.user;
 
+import com.eliascampos.usermanagement.auth.EmailVerificationService;
 import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
 import com.eliascampos.usermanagement.exception.DuplicateEmailException;
@@ -21,6 +22,8 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.security.core.Authentication;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,17 +38,22 @@ import java.util.regex.Pattern;
 @Service
 public class UserService {
 
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
     private final UserRepository userRepository;
     private final MongoTemplate mongoTemplate;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final EmailVerificationService emailVerificationService;
 
     public UserService(UserRepository userRepository, MongoTemplate mongoTemplate,
-                       PasswordEncoder passwordEncoder, AuditService auditService) {
+                       PasswordEncoder passwordEncoder, AuditService auditService,
+                       EmailVerificationService emailVerificationService) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     public UserResponse create(UserRequest request) {
@@ -63,6 +71,12 @@ public class UserService {
                     "email", saved.getEmail(),
                     "role", saved.getRole().name()
             ));
+            try {
+                // Verificacao de e-mail e melhor esforco: nao impede o cadastro.
+                emailVerificationService.issueFor(saved);
+            } catch (RuntimeException ex) {
+                log.error("Falha ao iniciar verificacao de e-mail para usuario {}", saved.getId(), ex);
+            }
             return UserResponse.from(saved);
         } catch (DuplicateKeyException ex) {
             throw new DuplicateEmailException(email);

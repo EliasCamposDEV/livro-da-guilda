@@ -60,6 +60,7 @@ public class SecurityConfig {
                         // "/" so existe no perfil demo (DemoLandingController): redireciona para o Swagger.
                         .requestMatchers("/", "/auth/login", "/auth/refresh",
                                 "/auth/forgot-password", "/auth/reset-password",
+                                "/auth/verify-email", "/api/v1/auth/verify-email",
                                 "/swagger-custom.css").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                                 "/actuator/health/**").permitAll()
