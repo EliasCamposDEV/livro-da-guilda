@@ -7,6 +7,7 @@ import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
 import com.eliascampos.usermanagement.exception.DuplicateEmailException;
 import com.eliascampos.usermanagement.exception.InvalidPasswordException;
 import com.eliascampos.usermanagement.exception.ResourceNotFoundException;
+import com.eliascampos.usermanagement.security.PasswordPolicyService;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
 import com.eliascampos.usermanagement.user.dto.MeExportResponse;
 import com.eliascampos.usermanagement.user.dto.PageResponse;
@@ -53,15 +54,18 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final EmailVerificationService emailVerificationService;
+    private final PasswordPolicyService passwordPolicy;
 
     public UserService(UserRepository userRepository, MongoTemplate mongoTemplate,
                        PasswordEncoder passwordEncoder, AuditService auditService,
-                       EmailVerificationService emailVerificationService) {
+                       EmailVerificationService emailVerificationService,
+                       PasswordPolicyService passwordPolicy) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
         this.emailVerificationService = emailVerificationService;
+        this.passwordPolicy = passwordPolicy;
     }
 
     public UserResponse create(UserRequest request) {
@@ -70,6 +74,7 @@ public class UserService {
             throw new DuplicateEmailException(email);
         }
 
+        passwordPolicy.validate(request.password());
         User user = new User(request.name().trim(), email, request.role(),
                 passwordEncoder.encode(request.password()));
         try {
@@ -285,6 +290,7 @@ public class UserService {
             throw new InvalidPasswordException();
         }
 
+        passwordPolicy.validate(request.newPassword());
         user.changePassword(passwordEncoder.encode(request.newPassword()));
         // Qualquer refresh token anterior deixa de valer: a senha mudou.
         user.rotateTokenVersion();

@@ -94,6 +94,14 @@ app:
       token-ttl: ${EMAIL_VERIFICATION_TOKEN_TTL:PT24H}
       require: ${EMAIL_VERIFICATION_REQUIRE:false}
     single-session: ${APP_SINGLE_SESSION:true}
+    password-policy:
+      # Politica de senha: endurece o piso/teto e as regras de composicao. Padroes preservam o comportamento anterior.
+      min-length: ${PASSWORD_POLICY_MIN_LENGTH:8}
+      max-length: ${PASSWORD_POLICY_MAX_LENGTH:72}
+      require-uppercase: ${PASSWORD_POLICY_REQUIRE_UPPERCASE:false}
+      require-lowercase: ${PASSWORD_POLICY_REQUIRE_LOWERCASE:false}
+      require-digit: ${PASSWORD_POLICY_REQUIRE_DIGIT:false}
+      require-special: ${PASSWORD_POLICY_REQUIRE_SPECIAL:false}
   rate-limit:
     # Padrao local. Com mais de uma instancia, habilite e aponte para um Redis compartilhado.
     redis-enabled: ${APP_RATE_LIMIT_REDIS_ENABLED:false}
