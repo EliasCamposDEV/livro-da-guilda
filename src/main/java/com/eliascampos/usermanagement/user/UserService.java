@@ -7,6 +7,7 @@ import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
 import com.eliascampos.usermanagement.exception.DuplicateEmailException;
 import com.eliascampos.usermanagement.exception.InvalidPasswordException;
 import com.eliascampos.usermanagement.exception.ResourceNotFoundException;
+import com.eliascampos.usermanagement.security.PasswordHistoryService;
 import com.eliascampos.usermanagement.security.PasswordPolicyService;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
 import com.eliascampos.usermanagement.user.dto.MeExportResponse;
@@ -55,17 +56,20 @@ public class UserService {
     private final AuditService auditService;
     private final EmailVerificationService emailVerificationService;
     private final PasswordPolicyService passwordPolicy;
+    private final PasswordHistoryService passwordHistory;
 
     public UserService(UserRepository userRepository, MongoTemplate mongoTemplate,
                        PasswordEncoder passwordEncoder, AuditService auditService,
                        EmailVerificationService emailVerificationService,
-                       PasswordPolicyService passwordPolicy) {
+                       PasswordPolicyService passwordPolicy,
+                       PasswordHistoryService passwordHistory) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
         this.emailVerificationService = emailVerificationService;
         this.passwordPolicy = passwordPolicy;
+        this.passwordHistory = passwordHistory;
     }
 
     public UserResponse create(UserRequest request) {
@@ -291,7 +295,9 @@ public class UserService {
         }
 
         passwordPolicy.validate(request.newPassword());
-        user.changePassword(passwordEncoder.encode(request.newPassword()));
+        passwordHistory.assertNotReused(request.newPassword(), user.getPasswordHash(),
+                user.getPreviousPasswordHashes());
+        user.changePassword(passwordEncoder.encode(request.newPassword()), passwordHistory.historyLength());
         // Qualquer refresh token anterior deixa de valer: a senha mudou.
         user.rotateTokenVersion();
         User saved = userRepository.save(user);
