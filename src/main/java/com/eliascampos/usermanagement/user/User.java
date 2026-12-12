@@ -81,6 +81,18 @@ public class User implements Serializable {
         }
     }
 
+    public void anonymize(String anonymizedName, String anonymizedEmail, String invalidPasswordHash) {
+        this.name = anonymizedName.trim();
+        this.nameNormalized = normalizeName(anonymizedName);
+        this.email = anonymizedEmail;
+        this.passwordHash = invalidPasswordHash;
+        this.active = false;
+        clearPasswordReset();
+        clearEmailVerification();
+        this.tokenVersion++;
+        this.updatedAt = Instant.now();
+    }
+
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.updatedAt = Instant.now();
