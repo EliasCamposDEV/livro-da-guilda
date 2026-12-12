@@ -23,6 +23,9 @@ public record UserResponse(
         @Schema(description = "Se o usuário pode autenticar", example = "true")
         boolean active,
 
+        @Schema(description = "Se o e-mail do usuário foi verificado", example = "false")
+        boolean emailVerified,
+
         @Schema(description = "Data de criação (ISO-8601)", example = "2026-11-20T12:00:00Z")
         Instant createdAt,
 
@@ -38,6 +41,7 @@ public record UserResponse(
                 user.getEmail(),
                 user.getRole(),
                 user.isActive(),
+                user.isEmailVerified(),
                 user.getCreatedAt(),
                 user.getUpdatedAt()
         );

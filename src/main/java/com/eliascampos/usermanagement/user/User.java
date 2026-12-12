@@ -27,6 +27,12 @@ public class User implements Serializable {
 
     private Instant passwordResetExpiresAt;
 
+    private boolean emailVerified;
+
+    private String emailVerificationTokenHash;
+
+    private Instant emailVerificationExpiresAt;
+
     private UserRole role;
 
     private boolean active;
@@ -70,6 +76,8 @@ public class User implements Serializable {
         if (!active) {
             // Usuario inativo nao pode manter um token de redefinicao pendente.
             clearPasswordReset();
+            // Usuario inativo nao pode manter uma verificacao de e-mail pendente.
+            clearEmailVerification();
         }
     }
 
@@ -87,6 +95,22 @@ public class User implements Serializable {
     public void clearPasswordReset() {
         this.passwordResetTokenHash = null;
         this.passwordResetExpiresAt = null;
+    }
+
+    public void startEmailVerification(String tokenHash, Instant expiresAt) {
+        this.emailVerificationTokenHash = tokenHash;
+        this.emailVerificationExpiresAt = expiresAt;
+    }
+
+    public void verifyEmail() {
+        this.emailVerified = true;
+        clearEmailVerification();
+        this.updatedAt = Instant.now();
+    }
+
+    public void clearEmailVerification() {
+        this.emailVerificationTokenHash = null;
+        this.emailVerificationExpiresAt = null;
     }
 
     public void rotateTokenVersion() {
@@ -119,6 +143,18 @@ public class User implements Serializable {
 
     public Instant getPasswordResetExpiresAt() {
         return passwordResetExpiresAt;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    public String getEmailVerificationTokenHash() {
+        return emailVerificationTokenHash;
+    }
+
+    public Instant getEmailVerificationExpiresAt() {
+        return emailVerificationExpiresAt;
     }
 
     public UserRole getRole() {

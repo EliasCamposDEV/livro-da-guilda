@@ -1,5 +1,7 @@
 package com.eliascampos.usermanagement.exception;
 
+import com.eliascampos.usermanagement.auth.EmailNotVerifiedException;
+import com.eliascampos.usermanagement.auth.InvalidEmailVerificationTokenException;
 import com.eliascampos.usermanagement.auth.InvalidPasswordResetTokenException;
 import com.eliascampos.usermanagement.auth.InvalidRefreshTokenException;
 import com.eliascampos.usermanagement.auth.PasswordResetUnavailableException;
@@ -154,6 +156,24 @@ public class GlobalExceptionHandler extends org.springframework.web.servlet.mvc.
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
                 .body(problem);
+    }
+
+    @ExceptionHandler(InvalidEmailVerificationTokenException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidEmailVerificationToken(InvalidEmailVerificationTokenException ex,
+                                                                            HttpServletRequest request) {
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Token invalido",
+                "O token de verificacao de e-mail e invalido, expirou ou ja foi usado", request);
+        problem.setProperty("code", "INVALID_EMAIL_VERIFICATION_TOKEN");
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(EmailNotVerifiedException.class)
+    public ResponseEntity<ProblemDetail> handleEmailNotVerified(EmailNotVerifiedException ex,
+                                                                HttpServletRequest request) {
+        ProblemDetail problem = problem(HttpStatus.FORBIDDEN, "E-mail nao verificado",
+                "Verifique seu e-mail antes de entrar", request);
+        problem.setProperty("code", "EMAIL_NOT_VERIFIED");
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
     }
 
     @ExceptionHandler(InvalidPasswordResetTokenException.class)

@@ -88,6 +88,11 @@ app:
       # log apenas em dev/test; none responde 503 e evita gerar token sem entrega.
       delivery: ${PASSWORD_RESET_DELIVERY:none}
       token-ttl: ${PASSWORD_RESET_TOKEN_TTL:PT15M}
+    email-verification:
+      # Entrega em log por padrao; pode ser plugada por outro canal depois.
+      delivery: ${EMAIL_VERIFICATION_DELIVERY:log}
+      token-ttl: ${EMAIL_VERIFICATION_TOKEN_TTL:PT24H}
+      require: ${EMAIL_VERIFICATION_REQUIRE:false}
     single-session: ${APP_SINGLE_SESSION:true}
   rate-limit:
     # Padrao local. Com mais de uma instancia, habilite e aponte para um Redis compartilhado.
