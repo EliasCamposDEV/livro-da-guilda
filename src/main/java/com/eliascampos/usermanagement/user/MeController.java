@@ -2,6 +2,7 @@ package com.eliascampos.usermanagement.user;
 
 import com.eliascampos.usermanagement.exception.ApiError;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
+import com.eliascampos.usermanagement.user.dto.MeExportResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -10,8 +11,13 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,6 +34,31 @@ public class MeController {
 
     public MeController(UserService userService) {
         this.userService = userService;
+    }
+
+    @Operation(summary = "Exporta os dados da conta do usuário autenticado",
+            description = "Retorna uma copia JSON dos dados de conta do proprio usuario autenticado. "
+                    + "Nao inclui senha, hashes, tokens internos ou dados de outros usuarios. "
+                    + "Escopo atual: perfil de conta; resposta com `Cache-Control: no-store`.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Dados de conta exportados",
+                    headers = @io.swagger.v3.oas.annotations.headers.Header(
+                            name = HttpHeaders.CACHE_CONTROL, description = "no-store"),
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(implementation = MeExportResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou inválido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "404", description = "Usuário autenticado não encontrado",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @GetMapping("/export")
+    public ResponseEntity<MeExportResponse> export(Authentication authentication) {
+        MeExportResponse body = userService.exportAccount(authentication.getName());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(body);
     }
 
     @Operation(summary = "Troca a senha do usuário autenticado",
@@ -49,5 +80,25 @@ public class MeController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@Valid @RequestBody ChangePasswordRequest request, Authentication authentication) {
         userService.changePassword(authentication.getName(), request);
+    }
+
+    @Operation(summary = "Exclui a conta do usuário autenticado por anonimização",
+            description = "Anonimiza nome e e-mail, remove verificação e redefinição pendentes, inativa a conta, "
+                    + "substitui a senha por um hash impossível de autenticar e invalida tokens. "
+                    + "A linha da conta e a auditoria são preservadas; o papel não muda.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Conta anonimizada; token atual deixa de valer"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou inválido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "403",
+                    description = "Na demo pública, escrita retorna 403 READ_ONLY_DEMO",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @DeleteMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(Authentication authentication) {
+        userService.anonymizeAccount(authentication.getName());
     }
 }

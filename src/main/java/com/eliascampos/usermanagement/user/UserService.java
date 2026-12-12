@@ -7,6 +7,7 @@ import com.eliascampos.usermanagement.exception.DuplicateEmailException;
 import com.eliascampos.usermanagement.exception.InvalidPasswordException;
 import com.eliascampos.usermanagement.exception.ResourceNotFoundException;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
+import com.eliascampos.usermanagement.user.dto.MeExportResponse;
 import com.eliascampos.usermanagement.user.dto.PageResponse;
 import com.eliascampos.usermanagement.user.dto.UserRequest;
 import com.eliascampos.usermanagement.user.dto.UserResponse;
@@ -29,16 +30,22 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 @Service
 public class UserService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
+    private static final String ANONYMIZED_NAME = "Usuario removido";
+    private static final String ANONYMIZED_EMAIL_PREFIX = "deleted+";
+    private static final String ANONYMIZED_EMAIL_DOMAIN = "@anon.invalid";
 
     private final UserRepository userRepository;
     private final MongoTemplate mongoTemplate;
@@ -85,6 +92,22 @@ public class UserService {
 
     public UserResponse findById(String id) {
         return UserResponse.from(findEntityById(id));
+    }
+
+    public MeExportResponse exportAccount(String userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario autenticado nao encontrado"));
+        return new MeExportResponse(
+                Instant.now(),
+                new MeExportResponse.Profile(
+                        user.getId(),
+                        user.getName(),
+                        user.getEmail(),
+                        user.getRole(),
+                        user.isEmailVerified(),
+                        user.isActive(),
+                        user.getCreatedAt(),
+                        user.getUpdatedAt()));
     }
 
     public PageResponse<UserResponse> findAll(String search, UserRole role, Boolean active, Pageable pageable) {
@@ -207,6 +230,26 @@ public class UserService {
         return UserResponse.from(saved);
     }
 
+    public synchronized void anonymizeAccount(String userId) {
+        User user = findEntityById(userId);
+        String anonymizedEmail = anonymizedEmailFor(user.getId());
+
+        if (!user.isActive() && anonymizedEmail.equals(user.getEmail())) {
+            // Ja anonimizado: repetir a remocao nao muda nem registra de novo.
+            return;
+        }
+
+        // BCrypt de uma senha aleatoria que nao e guardada: nenhuma senha original volta a validar.
+        String invalidPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
+        user.anonymize(ANONYMIZED_NAME, anonymizedEmail, invalidPasswordHash);
+        User saved = userRepository.save(user);
+
+        auditService.record(AuditAction.USER_DELETED, saved, Map.of(
+                "userId", saved.getId(),
+                "source", "SELF_SERVICE"
+        ));
+    }
+
     public synchronized void delete(String id) {
         User user = findEntityById(id);
 
@@ -275,5 +318,9 @@ public class UserService {
 
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String anonymizedEmailFor(String userId) {
+        return ANONYMIZED_EMAIL_PREFIX + userId + ANONYMIZED_EMAIL_DOMAIN;
     }
 }

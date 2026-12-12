@@ -146,6 +146,8 @@ Base: `/api/v1/users`
 | PATCH | `/api/v1/users/{id}/status` | Ativa ou desativa |
 | DELETE | `/api/v1/users/{id}` | Remove |
 | PUT | `/api/v1/me/password` | Troca a senha do usuário autenticado |
+| GET | `/api/v1/me/export` | Exporta os dados da conta autenticada em JSON; resposta `Cache-Control: no-store`; cobre perfil de conta, sem hashes, tokens ou segredos |
+| DELETE | `/api/v1/me` | Anonimiza a conta autenticada: nome/e-mail são substituídos, verificação/reset pendentes são limpos, `active=false`, `passwordHash` recebe hash BCrypt de valor aleatório, `tokenVersion` incrementa e `updatedAt` atualiza; `role` e histórico de auditoria permanecem; responde 204 e invalida tokens; na demo retorna 403 `READ_ONLY_DEMO` |
 | GET | `/api/v1/audit` | Lista eventos de auditoria (ADMIN) |
 | POST | `/auth/forgot-password` | Solicita token de redefinição (público) |
 | POST | `/auth/reset-password` | Redefine a senha com o token (público) |
