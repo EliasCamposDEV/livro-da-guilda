@@ -146,7 +146,8 @@ Base: `/api/v1/users`
 | PATCH | `/api/v1/users/{id}/status` | Ativa ou desativa |
 | DELETE | `/api/v1/users/{id}` | Remove |
 | PUT | `/api/v1/me/password` | Troca a senha do usuário autenticado |
-| GET | `/api/v1/me/export` | Exporta os dados da conta autenticada em JSON; resposta `Cache-Control: no-store`; cobre perfil de conta, sem hashes, tokens ou segredos |
+| GET | `/api/v1/me/audit` | Lista os eventos de auditoria do próprio usuário (alvo ou autor), com paginação por cursor e filtros `action`, `from`, `to`, `cursor`, `limit` |
+| GET | `/api/v1/me/export` | Exporta os dados da conta autenticada em JSON; resposta `Cache-Control: no-store`; cobre perfil de conta e até 50 eventos de auditoria recentes do próprio usuário, sem hashes, tokens ou segredos |
 | DELETE | `/api/v1/me` | Anonimiza a conta autenticada: nome/e-mail são substituídos, verificação/reset pendentes são limpos, `active=false`, `passwordHash` recebe hash BCrypt de valor aleatório, `tokenVersion` incrementa e `updatedAt` atualiza; `role` e histórico de auditoria permanecem; responde 204 e invalida tokens; na demo retorna 403 `READ_ONLY_DEMO` |
 | GET | `/api/v1/audit` | Lista eventos de auditoria (ADMIN) |
 | POST | `/auth/forgot-password` | Solicita token de redefinição (público) |
@@ -155,7 +156,7 @@ Base: `/api/v1/users`
 
 Parâmetros de listagem: `page`, `size` (máximo 50), `sort`, `search`, `role` (USER/ADMIN) e `active` (true/false). A busca é por prefixo em nome e e-mail normalizados, atendida por índice. O `sort` aceita apenas `name`, `email`, `role`, `active`, `createdAt` e `updatedAt`, todos indexados.
 
-`GET /api/v1/audit` usa paginação por cursor: `cursor` (opaco, da resposta anterior) e `limit` (padrão 20, máximo 50). A resposta traz `content` e `nextCursor`, sem contagem total. Ordem fixa: `timestamp` e `_id` decrescentes.
+`GET /api/v1/audit` usa paginação por cursor: `cursor` (opaco, da resposta anterior) e `limit` (padrão 20, máximo 50). A resposta traz `content` e `nextCursor`, sem contagem total. Ordem fixa: `timestamp` e `_id` decrescentes. `GET /api/v1/me/audit` segue o mesmo formato, limitado aos eventos do próprio usuário.
 
 Exemplo de criação:
 
