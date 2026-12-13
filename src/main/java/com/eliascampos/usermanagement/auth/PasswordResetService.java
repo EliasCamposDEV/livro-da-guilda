@@ -2,6 +2,7 @@ package com.eliascampos.usermanagement.auth;
 
 import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
+import com.eliascampos.usermanagement.security.PasswordHistoryService;
 import com.eliascampos.usermanagement.security.PasswordPolicyService;
 import com.eliascampos.usermanagement.user.User;
 import com.eliascampos.usermanagement.user.UserRepository;
@@ -44,6 +45,7 @@ public class PasswordResetService {
     private final Clock clock;
     private final Duration tokenTtl;
     private final PasswordPolicyService passwordPolicy;
+    private final PasswordHistoryService passwordHistory;
 
     public PasswordResetService(UserRepository userRepository,
                                 MongoTemplate mongoTemplate,
@@ -53,6 +55,7 @@ public class PasswordResetService {
                                 Optional<PasswordResetNotifier> notifier,
                                 Clock clock,
                                 PasswordPolicyService passwordPolicy,
+                                PasswordHistoryService passwordHistory,
                                 @Value("${app.security.password-reset.token-ttl:PT15M}") Duration tokenTtl) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
@@ -62,6 +65,7 @@ public class PasswordResetService {
         this.notifier = notifier;
         this.clock = clock;
         this.passwordPolicy = passwordPolicy;
+        this.passwordHistory = passwordHistory;
         this.tokenTtl = tokenTtl;
     }
 
@@ -120,6 +124,8 @@ public class PasswordResetService {
             throw new InvalidPasswordResetTokenException();
         }
 
+        passwordHistory.assertNotReused(newPassword, user.getPasswordHash(),
+                user.getPreviousPasswordHashes());
         String newPasswordHash = passwordEncoder.encode(newPassword);
         Query query = Query.query(Criteria.where("passwordResetTokenHash").is(tokenHash)
                 .and("passwordResetExpiresAt").gt(now)
@@ -131,6 +137,11 @@ public class PasswordResetService {
                 .inc("version", 1)
                 .unset("passwordResetTokenHash")
                 .unset("passwordResetExpiresAt");
+        if (passwordHistory.historyLength() > 0 && user.getPasswordHash() != null) {
+            update.push("previousPasswordHashes", new org.bson.Document(
+                    "$each", java.util.List.of(user.getPasswordHash()))
+                    .append("$slice", -passwordHistory.historyLength()));
+        }
         UpdateResult result = mongoTemplate.updateFirst(query, update, User.class);
         if (result.getModifiedCount() == 0) {
             // Outra requisicao consumiu o token entre a leitura e a atualizacao.

@@ -102,6 +102,8 @@ app:
       require-lowercase: ${PASSWORD_POLICY_REQUIRE_LOWERCASE:false}
       require-digit: ${PASSWORD_POLICY_REQUIRE_DIGIT:false}
       require-special: ${PASSWORD_POLICY_REQUIRE_SPECIAL:false}
+      # Quantas senhas anteriores sao lembradas para impedir reutilizacao. 0 desliga.
+      history-length: ${PASSWORD_POLICY_HISTORY_LENGTH:3}
   rate-limit:
     # Padrao local. Com mais de uma instancia, habilite e aponte para um Redis compartilhado.
     redis-enabled: ${APP_RATE_LIMIT_REDIS_ENABLED:false}

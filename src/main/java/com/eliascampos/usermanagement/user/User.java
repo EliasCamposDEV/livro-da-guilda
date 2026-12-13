@@ -23,6 +23,9 @@ public class User implements Serializable {
 
     private String passwordHash;
 
+    // Hashes das senhas anteriores, do mais antigo ao mais recente. Limitado pela politica.
+    private java.util.List<String> previousPasswordHashes = new java.util.ArrayList<>();
+
     private String passwordResetTokenHash;
 
     private Instant passwordResetExpiresAt;
@@ -86,6 +89,7 @@ public class User implements Serializable {
         this.nameNormalized = normalizeName(anonymizedName);
         this.email = anonymizedEmail;
         this.passwordHash = invalidPasswordHash;
+        this.previousPasswordHashes = new java.util.ArrayList<>();
         this.active = false;
         clearPasswordReset();
         clearEmailVerification();
@@ -94,7 +98,20 @@ public class User implements Serializable {
     }
 
     public void changePassword(String passwordHash) {
-        this.passwordHash = passwordHash;
+        changePassword(passwordHash, 0);
+    }
+
+    public void changePassword(String newPasswordHash, int historyLength) {
+        if (historyLength > 0 && this.passwordHash != null) {
+            if (this.previousPasswordHashes == null) {
+                this.previousPasswordHashes = new java.util.ArrayList<>();
+            }
+            this.previousPasswordHashes.add(this.passwordHash);
+            while (this.previousPasswordHashes.size() > historyLength) {
+                this.previousPasswordHashes.remove(0);
+            }
+        }
+        this.passwordHash = newPasswordHash;
         this.updatedAt = Instant.now();
         clearPasswordReset();
     }
@@ -147,6 +164,12 @@ public class User implements Serializable {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public java.util.List<String> getPreviousPasswordHashes() {
+        return previousPasswordHashes == null
+                ? java.util.List.of()
+                : java.util.List.copyOf(previousPasswordHashes);
     }
 
     public String getPasswordResetTokenHash() {
