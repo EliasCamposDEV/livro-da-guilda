@@ -5,12 +5,15 @@ import com.eliascampos.usermanagement.auth.dto.LoginRequest;
 import com.eliascampos.usermanagement.auth.dto.RefreshRequest;
 import com.eliascampos.usermanagement.auth.dto.ResetPasswordRequest;
 import com.eliascampos.usermanagement.auth.dto.TokenResponse;
+import com.eliascampos.usermanagement.auth.dto.TwoFactorChallengeResponse;
+import com.eliascampos.usermanagement.auth.dto.TwoFactorLoginRequest;
 import com.eliascampos.usermanagement.auth.dto.VerifyEmailRequest;
 import com.eliascampos.usermanagement.exception.ApiError;
 import com.eliascampos.usermanagement.security.AppUserDetails;
 import com.eliascampos.usermanagement.security.JwtService;
 import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
+import com.eliascampos.usermanagement.user.User;
 import com.eliascampos.usermanagement.user.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -23,6 +26,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -51,6 +55,7 @@ public class AuthController {
     private final RefreshRateLimiter refreshRateLimiter;
     private final AuditService auditService;
     private final EmailVerificationService emailVerificationService;
+    private final TwoFactorService twoFactorService;
     private final boolean singleSession;
     private final boolean requireEmailVerification;
 
@@ -59,6 +64,7 @@ public class AuthController {
                           PasswordResetService passwordResetService, RefreshRateLimiter refreshRateLimiter,
                           AuditService auditService,
                           EmailVerificationService emailVerificationService,
+                          TwoFactorService twoFactorService,
                           @Value("${app.security.single-session:true}") boolean singleSession,
                           @Value("${app.security.email-verification.require:false}") boolean requireEmailVerification) {
         this.authenticationManager = authenticationManager;
@@ -69,6 +75,7 @@ public class AuthController {
         this.refreshRateLimiter = refreshRateLimiter;
         this.auditService = auditService;
         this.emailVerificationService = emailVerificationService;
+        this.twoFactorService = twoFactorService;
         this.singleSession = singleSession;
         this.requireEmailVerification = requireEmailVerification;
     }
@@ -91,7 +98,7 @@ public class AuthController {
                             schema = @Schema(implementation = ApiError.class)))
     })
     @PostMapping("/login")
-    public TokenResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+    public ResponseEntity<Object> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         String ip = httpRequest.getRemoteAddr() == null ? "unknown" : httpRequest.getRemoteAddr();
         String emailKey = request.email().trim().toLowerCase(Locale.ROOT);
         String key = emailKey + "@" + ip;
@@ -138,13 +145,69 @@ public class AuthController {
                 throw new EmailNotVerifiedException();
             }
 
+            // Conta com 2FA: a senha sozinha nao gera tokens. Devolve um desafio curto.
+            if (principal.getUser().isTwoFactorEnabled()) {
+                String challenge = jwtService.issueTwoFactorChallenge(principal.getUser());
+                return ResponseEntity.status(HttpStatus.ACCEPTED)
+                        .body(new TwoFactorChallengeResponse(true, challenge, jwtService.twoFactorTtlSeconds()));
+            }
+
             // Um novo login derruba refresh tokens emitidos anteriormente, exceto na demo
             // compartilhada, onde isso invalidaria a sessao dos demais visitantes.
             if (singleSession) {
                 userService.onSuccessfulLogin(principal.getUser());
             }
-            return jwtService.issue(principal.getUser());
+            return ResponseEntity.ok(jwtService.issue(principal.getUser()));
         }
+    }
+
+    @Operation(summary = "Conclui o login com o codigo do segundo fator",
+            description = "Troca o desafio devolvido por /auth/login (202) + o codigo TOTP pelos tokens. "
+                    + "Rejeita desafio expirado/adulterado ou codigo errado (401) e bloqueia apos 5 erros em 15 min (429).")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Autenticado com sucesso"),
+            @ApiResponse(responseCode = "400", description = "Corpo da requisicao invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401", description = "Desafio ou codigo invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "429", description = "Muitas tentativas de codigo",
+                    headers = @Header(name = "Retry-After",
+                            description = "Segundos ate poder tentar novamente"),
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/2fa")
+    public TokenResponse twoFactorLogin(@Valid @RequestBody TwoFactorLoginRequest request,
+                                        HttpServletRequest servletRequest) {
+        String ip = servletRequest.getRemoteAddr() == null ? "unknown" : servletRequest.getRemoteAddr();
+        String key = "2fa:" + ip;
+        refreshRateLimiter.check(key);
+        User user;
+        try {
+            user = jwtService.resolveTwoFactorChallenge(request.challengeToken());
+        } catch (InvalidTwoFactorException ex) {
+            refreshRateLimiter.record(key);
+            throw ex;
+        }
+        try {
+            loginRateLimiter.checkTwoFactor(user.getId());
+            twoFactorService.verifyForLogin(user, request.code());
+        } catch (InvalidTwoFactorException ex) {
+            loginRateLimiter.recordFailureTwoFactor(user.getId());
+            refreshRateLimiter.record(key);
+            throw ex;
+        } catch (TooManyAttemptsException ex) {
+            refreshRateLimiter.record(key);
+            throw ex;
+        }
+        refreshRateLimiter.record(key);
+        loginRateLimiter.resetTwoFactor(user.getId());
+        if (singleSession) {
+            userService.onSuccessfulLogin(user);
+        }
+        return jwtService.issue(user);
     }
 
     @Operation(summary = "Invalida os refresh tokens do usuário autenticado",

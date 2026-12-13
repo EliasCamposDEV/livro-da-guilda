@@ -4,6 +4,7 @@ import com.eliascampos.usermanagement.auth.EmailNotVerifiedException;
 import com.eliascampos.usermanagement.auth.InvalidEmailVerificationTokenException;
 import com.eliascampos.usermanagement.auth.InvalidPasswordResetTokenException;
 import com.eliascampos.usermanagement.auth.InvalidRefreshTokenException;
+import com.eliascampos.usermanagement.auth.InvalidTwoFactorException;
 import com.eliascampos.usermanagement.auth.PasswordResetUnavailableException;
 import com.eliascampos.usermanagement.auth.TooManyAttemptsException;
 import com.eliascampos.usermanagement.auth.TooManyPasswordResetRequestsException;
@@ -128,6 +129,14 @@ public class GlobalExceptionHandler extends org.springframework.web.servlet.mvc.
         ProblemDetail problem = problem(HttpStatus.UNAUTHORIZED, "Refresh token invalido",
                 "O refresh token e invalido ou expirou", request);
         problem.setProperty("code", "INVALID_REFRESH_TOKEN");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem);
+    }
+
+    @ExceptionHandler(InvalidTwoFactorException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidTwoFactor(InvalidTwoFactorException ex,
+                                                                HttpServletRequest request) {
+        ProblemDetail problem = problem(HttpStatus.UNAUTHORIZED, "Segundo fator invalido", ex.getMessage(), request);
+        problem.setProperty("code", "INVALID_TWO_FACTOR");
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem);
     }
 

@@ -5,6 +5,9 @@ import com.eliascampos.usermanagement.audit.AuditEvent;
 import com.eliascampos.usermanagement.audit.AuditService;
 import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
 import com.eliascampos.usermanagement.audit.dto.CursorPage;
+import com.eliascampos.usermanagement.auth.TwoFactorService;
+import com.eliascampos.usermanagement.auth.dto.TwoFactorCodeRequest;
+import com.eliascampos.usermanagement.auth.dto.TwoFactorSetupResponse;
 import com.eliascampos.usermanagement.exception.ApiError;
 import com.eliascampos.usermanagement.user.dto.ChangeEmailRequest;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
@@ -24,6 +27,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,10 +45,12 @@ public class MeController {
 
     private final UserService userService;
     private final AuditService auditService;
+    private final TwoFactorService twoFactorService;
 
-    public MeController(UserService userService, AuditService auditService) {
+    public MeController(UserService userService, AuditService auditService, TwoFactorService twoFactorService) {
         this.userService = userService;
         this.auditService = auditService;
+        this.twoFactorService = twoFactorService;
     }
 
     @Operation(summary = "Exporta os dados da conta do usuário autenticado",
@@ -164,5 +170,58 @@ public class MeController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Authentication authentication) {
         userService.anonymizeAccount(authentication.getName());
+    }
+
+    @Operation(summary = "Inicia a configuracao do segundo fator (TOTP)",
+            description = "Gera um segredo pendente e devolve o segredo e a URI otpauth:// para o QR code. "
+                    + "O 2FA so passa a valer depois de /me/2fa/enable com um codigo valido. "
+                    + "Se ja estiver ativo, responde 400: desative antes.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Segredo pendente gerado"),
+            @ApiResponse(responseCode = "400", description = "2FA ja ativo",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/2fa/setup")
+    public TwoFactorSetupResponse setupTwoFactor(Authentication authentication) {
+        TwoFactorService.SetupResult result = twoFactorService.setup(authentication.getName());
+        return new TwoFactorSetupResponse(result.secret(), result.otpauthUri());
+    }
+
+    @Operation(summary = "Ativa o segundo fator confirmando um codigo",
+            description = "Valida o codigo TOTP do segredo pendente e passa a exigi-lo no login.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "2FA ativado"),
+            @ApiResponse(responseCode = "400", description = "Sem setup pendente ou 2FA ja ativo",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401", description = "Codigo invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/2fa/enable")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void enableTwoFactor(@Valid @RequestBody TwoFactorCodeRequest request, Authentication authentication) {
+        twoFactorService.enable(authentication.getName(), request.code());
+    }
+
+    @Operation(summary = "Desativa o segundo fator confirmando um codigo",
+            description = "Exige um codigo TOTP valido. O segredo e descartado.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "2FA desativado"),
+            @ApiResponse(responseCode = "400", description = "2FA nao esta ativo",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401", description = "Codigo invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PostMapping("/2fa/disable")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void disableTwoFactor(@Valid @RequestBody TwoFactorCodeRequest request, Authentication authentication) {
+        twoFactorService.disable(authentication.getName(), request.code());
     }
 }

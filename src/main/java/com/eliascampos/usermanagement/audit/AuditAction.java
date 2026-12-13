@@ -23,6 +23,15 @@ public enum AuditAction {
     @Schema(description = "Troca de e-mail com nova verificacao")
     EMAIL_CHANGED,
 
+    @Schema(description = "Ativacao do segundo fator (TOTP)")
+    TWO_FACTOR_ENABLED,
+
+    @Schema(description = "Desativacao do segundo fator (TOTP)")
+    TWO_FACTOR_DISABLED,
+
+    @Schema(description = "Falha no segundo fator (codigo TOTP)")
+    TWO_FACTOR_FAILED,
+
     @Schema(description = "Solicitacao de redefinicao de senha")
     PASSWORD_RESET_REQUESTED,
 

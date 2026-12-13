@@ -89,6 +89,21 @@ public class LoginRateLimiter {
         store.reset("login-acct-day:" + email);
     }
 
+    /** Limite de tentativas de codigo 2FA por conta, independente de IP. */
+    public void checkTwoFactor(String userId) {
+        if (store.get("login-2fa:" + userId, WINDOW).count() >= MAX_ATTEMPTS) {
+            throw new TooManyAttemptsException(WINDOW);
+        }
+    }
+
+    public void recordFailureTwoFactor(String userId) {
+        store.increment("login-2fa:" + userId, WINDOW);
+    }
+
+    public void resetTwoFactor(String userId) {
+        store.reset("login-2fa:" + userId);
+    }
+
     /** Retorna um lock por conta para serializar check/record/reset e evitar corrida. */
     public Object lock(String key) {
         return locks[Math.floorMod(key.hashCode(), locks.length)];
