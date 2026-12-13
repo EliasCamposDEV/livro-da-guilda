@@ -131,6 +131,18 @@ public class User implements Serializable {
         this.emailVerificationExpiresAt = expiresAt;
     }
 
+    /**
+     * Troca o e-mail e derruba a verificacao anterior: o endereco novo so vale
+     * depois de confirmado. Invalida tokens antigos porque o e-mail e a identidade de login.
+     */
+    public void changeEmail(String newEmail) {
+        this.email = newEmail;
+        this.emailVerified = false;
+        clearEmailVerification();
+        this.tokenVersion++;
+        this.updatedAt = Instant.now();
+    }
+
     public void verifyEmail() {
         this.emailVerified = true;
         clearEmailVerification();

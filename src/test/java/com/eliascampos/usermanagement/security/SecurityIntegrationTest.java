@@ -347,6 +347,52 @@ class SecurityIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(ADMIN_PASSWORD.length()).isGreaterThan(0);
     }
 
+    @Test
+    void shouldChangeEmailAndRequireReverification() throws Exception {
+        String accessToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        String refreshToken = loginTokens(ADMIN_EMAIL, ADMIN_PASSWORD).get("refreshToken").asText();
+
+        mockMvc.perform(put("/api/v1/me/email")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("newEmail", "novo@email.com", "currentPassword", ADMIN_PASSWORD))))
+                .andExpect(status().isNoContent());
+
+        User updated = userRepository.findByEmail("novo@email.com").orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(updated.isEmailVerified()).isFalse();
+        org.assertj.core.api.Assertions.assertThat(updated.getEmailVerificationTokenHash()).isNotNull();
+
+        // Refresh token antigo deixa de valer: o e-mail (identidade de login) mudou.
+        postRefresh(refreshToken).andExpect(status().isUnauthorized());
+        // O e-mail antigo nao autentica mais; o novo sim (sem exigir verificacao neste perfil).
+        postLogin(ADMIN_EMAIL, ADMIN_PASSWORD).andExpect(status().isUnauthorized());
+        postLogin("novo@email.com", ADMIN_PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldRejectEmailChangeWithWrongPassword() throws Exception {
+        mockMvc.perform(put("/api/v1/me/email")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + login(ADMIN_EMAIL, ADMIN_PASSWORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("newEmail", "outro@email.com", "currentPassword", "senha-errada"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PASSWORD"));
+
+        org.assertj.core.api.Assertions.assertThat(userRepository.findByEmail(ADMIN_EMAIL)).isPresent();
+    }
+
+    @Test
+    void shouldRejectEmailChangeToExistingEmail() throws Exception {
+        userRepository.save(new User("Outra", "ocupado@email.com", UserRole.USER,
+                passwordEncoder.encode("senha12345")));
+
+        mockMvc.perform(put("/api/v1/me/email")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + login(ADMIN_EMAIL, ADMIN_PASSWORD))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("newEmail", "ocupado@email.com", "currentPassword", ADMIN_PASSWORD))))
+                .andExpect(status().isConflict());
+    }
+
     private String login(String email, String password) throws Exception {
         return loginTokens(email, password).get("accessToken").asText();
     }

@@ -6,6 +6,7 @@ import com.eliascampos.usermanagement.audit.AuditService;
 import com.eliascampos.usermanagement.audit.dto.AuditEventResponse;
 import com.eliascampos.usermanagement.audit.dto.CursorPage;
 import com.eliascampos.usermanagement.exception.ApiError;
+import com.eliascampos.usermanagement.user.dto.ChangeEmailRequest;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
 import com.eliascampos.usermanagement.user.dto.MeExportResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -117,6 +118,32 @@ public class MeController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@Valid @RequestBody ChangePasswordRequest request, Authentication authentication) {
         userService.changePassword(authentication.getName(), request);
+    }
+
+    @Operation(summary = "Troca o e-mail do usuario autenticado",
+            description = "Exige a senha atual. O novo e-mail volta ao estado nao verificado e um token de "
+                    + "confirmacao e enviado para ele. Invalida refresh tokens anteriores: e preciso entrar de novo. "
+                    + "Se a verificacao de e-mail estiver obrigatoria, o login fica bloqueado ate confirmar o endereco novo.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "E-mail alterado; nova verificacao pendente"),
+            @ApiResponse(responseCode = "400", description = "Senha atual incorreta ou e-mail invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "409", description = "E-mail ja em uso",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "403",
+                    description = "Na demo publica, escrita retorna 403 READ_ONLY_DEMO",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @PutMapping("/email")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeEmail(@Valid @RequestBody ChangeEmailRequest request, Authentication authentication) {
+        userService.changeEmail(authentication.getName(), request);
     }
 
     @Operation(summary = "Exclui a conta do usuário autenticado por anonimização",
