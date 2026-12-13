@@ -20,6 +20,9 @@ public enum AuditAction {
     @Schema(description = "Troca de senha")
     PASSWORD_CHANGED,
 
+    @Schema(description = "Troca de e-mail com nova verificacao")
+    EMAIL_CHANGED,
+
     @Schema(description = "Solicitacao de redefinicao de senha")
     PASSWORD_RESET_REQUESTED,
 

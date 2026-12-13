@@ -9,6 +9,7 @@ import com.eliascampos.usermanagement.exception.InvalidPasswordException;
 import com.eliascampos.usermanagement.exception.ResourceNotFoundException;
 import com.eliascampos.usermanagement.security.PasswordHistoryService;
 import com.eliascampos.usermanagement.security.PasswordPolicyService;
+import com.eliascampos.usermanagement.user.dto.ChangeEmailRequest;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
 import com.eliascampos.usermanagement.user.dto.MeExportResponse;
 import com.eliascampos.usermanagement.user.dto.PageResponse;
@@ -303,6 +304,37 @@ public class UserService {
         User saved = userRepository.save(user);
         auditService.record(AuditAction.PASSWORD_CHANGED, saved, Map.of(
                 "email", saved.getEmail()
+        ));
+    }
+
+    public void changeEmail(String userId, ChangeEmailRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario autenticado nao encontrado"));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new InvalidPasswordException();
+        }
+
+        String newEmail = normalizeEmail(request.newEmail());
+        if (newEmail.equals(user.getEmail())) {
+            return;
+        }
+        if (userRepository.existsByEmailAndIdNot(newEmail, userId)) {
+            throw new DuplicateEmailException(newEmail);
+        }
+
+        String oldEmail = user.getEmail();
+        user.changeEmail(newEmail);
+        // Troca de e-mail invalida refresh tokens: volta a exigir login com o novo endereco.
+        User saved = userRepository.save(user);
+        try {
+            // Verificacao do endereco novo e melhor esforco: nao bloqueia a troca.
+            emailVerificationService.issueFor(saved);
+        } catch (RuntimeException ex) {
+            log.error("Falha ao iniciar verificacao do novo e-mail do usuario {}", saved.getId(), ex);
+        }
+        auditService.record(AuditAction.EMAIL_CHANGED, saved, Map.of(
+                "email", Map.of("from", oldEmail, "to", saved.getEmail())
         ));
     }
 
