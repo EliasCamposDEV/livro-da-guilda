@@ -58,7 +58,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // "/" so existe no perfil demo (DemoLandingController): redireciona para o Swagger.
-                        .requestMatchers("/", "/auth/login", "/auth/refresh",
+                        .requestMatchers("/", "/auth/login", "/auth/2fa", "/auth/refresh",
                                 "/auth/forgot-password", "/auth/reset-password",
                                 "/auth/verify-email", "/api/v1/auth/verify-email",
                                 "/swagger-custom.css").permitAll()
@@ -95,6 +95,13 @@ public class SecurityConfig {
     public JwtDecoder refreshTokenDecoder(@Value("${app.security.jwt.secret}") String secret,
                                           @Value("${app.security.jwt.issuer}") String issuer) {
         return tokenDecoder(secret, issuer, JwtService.REFRESH_TOKEN_TYPE);
+    }
+
+    @Bean
+    @Qualifier("twoFactorTokenDecoder")
+    public JwtDecoder twoFactorTokenDecoder(@Value("${app.security.jwt.secret}") String secret,
+                                            @Value("${app.security.jwt.issuer}") String issuer) {
+        return tokenDecoder(secret, issuer, JwtService.TWO_FACTOR_TOKEN_TYPE);
     }
 
     // Cada decoder aceita apenas o seu tipo de token: um refresh token nao vale como access token.

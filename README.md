@@ -109,6 +109,7 @@ Senha atual errada devolve `400` com `code: INVALID_PASSWORD`.
 - `APP_SINGLE_SESSION` controla se login e refresh rotacionam o `tokenVersion` e derrubam os refresh anteriores. O padrão é `true`; na demo, `false`.
 - Política de senha configurável em `app.security.password-policy`: `min-length` (piso efetivo 8), `max-length` (teto efetivo 72), e `require-uppercase`, `require-lowercase`, `require-digit`, `require-special` (todos `false` por padrão, preservando o comportamento anterior). Variáveis: `PASSWORD_POLICY_MIN_LENGTH`, `PASSWORD_POLICY_MAX_LENGTH`, `PASSWORD_POLICY_REQUIRE_UPPERCASE`, `PASSWORD_POLICY_REQUIRE_LOWERCASE`, `PASSWORD_POLICY_REQUIRE_DIGIT`, `PASSWORD_POLICY_REQUIRE_SPECIAL`. `PASSWORD_POLICY_HISTORY_LENGTH` (padrão 3; 0 desliga) impede reutilizar as últimas senhas na troca e na redefinição.
 - `/auth/login` bloqueia após 5 tentativas erradas por e-mail e IP em 15 minutos (`429 TOO_MANY_ATTEMPTS`). Além disso, a conta é bloqueada progressivamente somando falhas de qualquer IP: 5 em 15 min, 10 em 1 h e 20 em 24 h.
+- Segundo fator (TOTP, compatível com Google Authenticator/Authy): configure em `/api/v1/me/2fa/setup` e ative em `/enable`. Com 2FA ativo, `/auth/login` responde `202` com `challengeToken` (sem tokens) e o par de tokens só sai de `POST /auth/2fa` com o código válido. O desafio dura 5 min e é rejeitado se o `tokenVersion` mudou (troca de senha). Erros de código contam no limite por conta (5 em 15 min → `429`), e cada falha é auditada como `TWO_FACTOR_FAILED`.
 - CORS é desligado por padrão. Libere origens com `CORS_ALLOWED_ORIGINS`, separadas por vírgula.
 - Deploy, backup e rotação de segredo: [docs/operacao.md](docs/operacao.md).
 
@@ -148,6 +149,9 @@ Base: `/api/v1/users`
 | DELETE | `/api/v1/users/{id}` | Remove |
 | PUT | `/api/v1/me/password` | Troca a senha do usuário autenticado |
 | PUT | `/api/v1/me/email` | Troca o e-mail do usuário autenticado; exige a senha atual, recusa e-mail já em uso (409), volta o e-mail ao estado não verificado e reenvia token de confirmação; incrementa `tokenVersion` (invalida refresh tokens) e audita `EMAIL_CHANGED`; na demo retorna 403 `READ_ONLY_DEMO` |
+| POST | `/api/v1/me/2fa/setup` | Gera segredo TOTP pendente e devolve `secret` + `otpauthUri` para o QR code; não ativa sozinho; 400 se já ativo |
+| POST | `/api/v1/me/2fa/enable` | Ativa o 2FA confirmando um código TOTP do segredo pendente; audita `TWO_FACTOR_ENABLED` |
+| POST | `/api/v1/me/2fa/disable` | Desativa o 2FA exigindo um código válido; descarta o segredo; audita `TWO_FACTOR_DISABLED` |
 | GET | `/api/v1/me/audit` | Lista os eventos de auditoria do próprio usuário (alvo ou autor), com paginação por cursor e filtros `action`, `from`, `to`, `cursor`, `limit` |
 | GET | `/api/v1/me/export` | Exporta os dados da conta autenticada em JSON; resposta `Cache-Control: no-store`; cobre perfil de conta e até 50 eventos de auditoria recentes do próprio usuário, sem hashes, tokens ou segredos |
 | DELETE | `/api/v1/me` | Anonimiza a conta autenticada: nome/e-mail são substituídos, verificação/reset pendentes são limpos, `active=false`, `passwordHash` recebe hash BCrypt de valor aleatório, `tokenVersion` incrementa e `updatedAt` atualiza; `role` e histórico de auditoria permanecem; responde 204 e invalida tokens; na demo retorna 403 `READ_ONLY_DEMO` |

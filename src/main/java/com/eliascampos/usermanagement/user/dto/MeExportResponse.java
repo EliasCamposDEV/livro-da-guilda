@@ -43,6 +43,9 @@ public record MeExportResponse(
             @Schema(description = "Se o e-mail do usuario foi verificado", example = "false")
             boolean emailVerified,
 
+            @Schema(description = "Se o segundo fator (TOTP) esta ativo", example = "false")
+            boolean twoFactorEnabled,
+
             @Schema(description = "Se o usuario pode autenticar", example = "true")
             boolean active,
 

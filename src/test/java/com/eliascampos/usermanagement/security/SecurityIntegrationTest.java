@@ -1,6 +1,7 @@
 package com.eliascampos.usermanagement.security;
 
 import com.eliascampos.usermanagement.auth.LoginRateLimiter;
+import com.eliascampos.usermanagement.auth.TotpService;
 import com.eliascampos.usermanagement.user.User;
 import com.eliascampos.usermanagement.user.UserRepository;
 import com.eliascampos.usermanagement.user.UserRole;
@@ -58,6 +59,9 @@ class SecurityIntegrationTest {
 
     @Autowired
     private LoginRateLimiter loginRateLimiter;
+
+    @Autowired
+    private TotpService totpService;
 
     @BeforeEach
     void cleanDatabase() {
@@ -391,6 +395,68 @@ class SecurityIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("newEmail", "ocupado@email.com", "currentPassword", ADMIN_PASSWORD))))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void shouldEnableTwoFactorAndRequireCodeOnLogin() throws Exception {
+        String token = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+
+        String setupBody = mockMvc.perform(post("/api/v1/me/2fa/setup")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String secret = objectMapper.readTree(setupBody).get("secret").asText();
+
+        mockMvc.perform(post("/api/v1/me/2fa/enable")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("code", totpService.codeAt(secret, java.time.Instant.now())))))
+                .andExpect(status().isNoContent());
+
+        // A senha sozinha nao da tokens: login responde 202 com desafio.
+        String challengeBody = postLogin(ADMIN_EMAIL, ADMIN_PASSWORD)
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode challenge = objectMapper.readTree(challengeBody);
+        org.assertj.core.api.Assertions.assertThat(challenge.get("twoFactorRequired").asBoolean()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(challenge.has("accessToken")).isFalse();
+
+        mockMvc.perform(post("/auth/2fa")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "challengeToken", challenge.get("challengeToken").asText(),
+                                "code", totpService.codeAt(secret, java.time.Instant.now())))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andExpect(jsonPath("$.refreshToken").exists());
+    }
+
+    @Test
+    void shouldRejectWrongTwoFactorCode() throws Exception {
+        String token = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        String setupBody = mockMvc.perform(post("/api/v1/me/2fa/setup")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String secret = objectMapper.readTree(setupBody).get("secret").asText();
+        mockMvc.perform(post("/api/v1/me/2fa/enable")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("code", totpService.codeAt(secret, java.time.Instant.now())))))
+                .andExpect(status().isNoContent());
+
+        String challengeBody = postLogin(ADMIN_EMAIL, ADMIN_PASSWORD)
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        String challengeToken = objectMapper.readTree(challengeBody).get("challengeToken").asText();
+        String wrong = totpService.codeAt(secret, java.time.Instant.now()).equals("000000")
+                ? "111111" : "000000";
+
+        mockMvc.perform(post("/auth/2fa")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("challengeToken", challengeToken, "code", wrong))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TWO_FACTOR"));
     }
 
     private String login(String email, String password) throws Exception {

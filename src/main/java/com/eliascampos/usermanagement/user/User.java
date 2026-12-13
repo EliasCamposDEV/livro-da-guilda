@@ -36,6 +36,11 @@ public class User implements Serializable {
 
     private Instant emailVerificationExpiresAt;
 
+    // Segredo TOTP (base32). So vale quando twoFactorEnabled e true.
+    private String totpSecret;
+
+    private boolean twoFactorEnabled;
+
     private UserRole role;
 
     private boolean active;
@@ -93,6 +98,8 @@ public class User implements Serializable {
         this.active = false;
         clearPasswordReset();
         clearEmailVerification();
+        this.totpSecret = null;
+        this.twoFactorEnabled = false;
         this.tokenVersion++;
         this.updatedAt = Instant.now();
     }
@@ -156,6 +163,32 @@ public class User implements Serializable {
 
     public void rotateTokenVersion() {
         this.tokenVersion++;
+    }
+
+    /** Guarda um segredo TOTP pendente; a conta so passa a exigir 2FA no enable. */
+    public void startTwoFactorSetup(String secret) {
+        this.totpSecret = secret;
+        this.twoFactorEnabled = false;
+        this.updatedAt = Instant.now();
+    }
+
+    public void enableTwoFactor() {
+        this.twoFactorEnabled = true;
+        this.updatedAt = Instant.now();
+    }
+
+    public void disableTwoFactor() {
+        this.twoFactorEnabled = false;
+        this.totpSecret = null;
+        this.updatedAt = Instant.now();
+    }
+
+    public String getTotpSecret() {
+        return totpSecret;
+    }
+
+    public boolean isTwoFactorEnabled() {
+        return twoFactorEnabled;
     }
 
     public String getId() {

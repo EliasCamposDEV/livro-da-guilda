@@ -116,6 +116,7 @@ public class UserService {
                         user.getEmail(),
                         user.getRole(),
                         user.isEmailVerified(),
+                        user.isTwoFactorEnabled(),
                         user.isActive(),
                         user.getCreatedAt(),
                         user.getUpdatedAt()),
