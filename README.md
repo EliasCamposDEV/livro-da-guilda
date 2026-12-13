@@ -108,7 +108,7 @@ Senha atual errada devolve `400` com `code: INVALID_PASSWORD`.
 - `JWT_SECRET`, com no mínimo 32 caracteres e HS256, é obrigatório em `prod`; sem ele, a aplicação não sobe.
 - `APP_SINGLE_SESSION` controla se login e refresh rotacionam o `tokenVersion` e derrubam os refresh anteriores. O padrão é `true`; na demo, `false`.
 - Política de senha configurável em `app.security.password-policy`: `min-length` (piso efetivo 8), `max-length` (teto efetivo 72), e `require-uppercase`, `require-lowercase`, `require-digit`, `require-special` (todos `false` por padrão, preservando o comportamento anterior). Variáveis: `PASSWORD_POLICY_MIN_LENGTH`, `PASSWORD_POLICY_MAX_LENGTH`, `PASSWORD_POLICY_REQUIRE_UPPERCASE`, `PASSWORD_POLICY_REQUIRE_LOWERCASE`, `PASSWORD_POLICY_REQUIRE_DIGIT`, `PASSWORD_POLICY_REQUIRE_SPECIAL`. `PASSWORD_POLICY_HISTORY_LENGTH` (padrão 3; 0 desliga) impede reutilizar as últimas senhas na troca e na redefinição.
-- `/auth/login` bloqueia após 5 tentativas erradas por e-mail e IP em 15 minutos (`429 TOO_MANY_ATTEMPTS`), em memória e por instância.
+- `/auth/login` bloqueia após 5 tentativas erradas por e-mail e IP em 15 minutos (`429 TOO_MANY_ATTEMPTS`). Além disso, a conta é bloqueada progressivamente somando falhas de qualquer IP: 5 em 15 min, 10 em 1 h e 20 em 24 h.
 - CORS é desligado por padrão. Libere origens com `CORS_ALLOWED_ORIGINS`, separadas por vírgula.
 - Deploy, backup e rotação de segredo: [docs/operacao.md](docs/operacao.md).
 

@@ -100,6 +100,7 @@ public class AuthController {
             try {
                 loginRateLimiter.check(key);
                 loginRateLimiter.checkIp(ip);
+                loginRateLimiter.checkAccount(emailKey);
             } catch (TooManyAttemptsException ex) {
                 auditService.recordForActor(AuditAction.RATE_LIMITED, "system", null, emailKey,
                         Map.of("endpoint", "login"));
@@ -113,6 +114,7 @@ public class AuthController {
             } catch (AuthenticationException ex) {
                 loginRateLimiter.recordFailure(key);
                 loginRateLimiter.recordFailureIp(ip);
+                loginRateLimiter.recordFailureAccount(emailKey);
                 auditService.recordForActor(AuditAction.LOGIN_FAILED, "system", null, emailKey,
                         Map.of("reason", ex.getClass().getSimpleName()));
                 throw ex;
@@ -121,12 +123,14 @@ public class AuthController {
             if (!(principalObj instanceof AppUserDetails principal)) {
                 loginRateLimiter.recordFailure(key);
                 loginRateLimiter.recordFailureIp(ip);
+                loginRateLimiter.recordFailureAccount(emailKey);
                 auditService.recordForActor(AuditAction.LOGIN_FAILED, "system", null,
                         emailKey,
                         Map.of("reason", "PRINCIPAL_INVALID"));
                 throw new BadCredentialsException("Principal invalido");
             }
             loginRateLimiter.reset(key);
+            loginRateLimiter.resetAccount(emailKey);
 
             if (requireEmailVerification && !principal.getUser().isEmailVerified()) {
                 auditService.recordForActor(AuditAction.LOGIN_FAILED, "system", null, emailKey,
