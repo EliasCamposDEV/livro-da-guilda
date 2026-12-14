@@ -63,9 +63,13 @@ class SecurityIntegrationTest {
     @Autowired
     private TotpService totpService;
 
+    @Autowired
+    private com.eliascampos.usermanagement.session.UserSessionRepository userSessionRepository;
+
     @BeforeEach
     void cleanDatabase() {
         userRepository.deleteAll();
+        userSessionRepository.deleteAll();
         userRepository.save(new User("Admin", ADMIN_EMAIL, UserRole.ADMIN,
                 passwordEncoder.encode(ADMIN_PASSWORD)));
         loginRateLimiter.clear();
@@ -457,6 +461,52 @@ class SecurityIntegrationTest {
                         .content(json(Map.of("challengeToken", challengeToken, "code", wrong))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_TWO_FACTOR"));
+    }
+
+    @Test
+    void shouldListCurrentSessionWithDeviceInfo() throws Exception {
+        String accessToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+
+        mockMvc.perform(get("/api/v1/me/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .header(HttpHeaders.USER_AGENT, "TesteBrowser/1.0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[0].id").exists())
+                .andExpect(jsonPath("$[0].current").value(true))
+                .andExpect(jsonPath("$[0].createdAt").exists());
+    }
+
+    @Test
+    void shouldRevokeSessionAndRejectItsRefreshToken() throws Exception {
+        JsonNode tokens = loginTokens(ADMIN_EMAIL, ADMIN_PASSWORD);
+        String accessToken = tokens.get("accessToken").asText();
+        String refreshToken = tokens.get("refreshToken").asText();
+
+        String listBody = mockMvc.perform(get("/api/v1/me/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String sessionId = objectMapper.readTree(listBody).get(0).get("id").asText();
+
+        mockMvc.perform(delete("/api/v1/me/sessions/{id}", sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isNoContent());
+
+        // O refresh daquela sessao morre na hora.
+        postRefresh(refreshToken).andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/me/sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void shouldReturn404WhenRevokingUnknownSession() throws Exception {
+        mockMvc.perform(delete("/api/v1/me/sessions/{id}", "sessao-que-nao-existe")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + login(ADMIN_EMAIL, ADMIN_PASSWORD)))
+                .andExpect(status().isNotFound());
     }
 
     private String login(String email, String password) throws Exception {

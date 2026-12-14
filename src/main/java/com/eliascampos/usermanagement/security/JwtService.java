@@ -5,6 +5,7 @@ import com.eliascampos.usermanagement.auth.InvalidTwoFactorException;
 import com.eliascampos.usermanagement.auth.dto.TokenResponse;
 import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
+import com.eliascampos.usermanagement.session.SessionService;
 import com.eliascampos.usermanagement.user.User;
 import com.eliascampos.usermanagement.user.UserRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -35,6 +36,8 @@ public class JwtService {
     public static final String ACCESS_TOKEN_TYPE = "access";
     public static final String REFRESH_TOKEN_TYPE = "refresh";
     public static final String TWO_FACTOR_TOKEN_TYPE = "2fa";
+    /** Id da sessao (UserSession) a que o token pertence. */
+    public static final String SESSION_CLAIM = "sid";
 
     private static final String ROLES_CLAIM = "roles";
     private static final String TOKEN_VERSION_CLAIM = "ver";
@@ -45,6 +48,7 @@ public class JwtService {
     private final UserRepository userRepository;
     private final MongoTemplate mongoTemplate;
     private final AuditService auditService;
+    private final SessionService sessionService;
     private final String issuer;
     private final long accessTtlSeconds;
     private final long refreshTtlSeconds;
@@ -56,6 +60,7 @@ public class JwtService {
                       UserRepository userRepository,
                        MongoTemplate mongoTemplate,
                       AuditService auditService,
+                      SessionService sessionService,
                       @Value("${app.security.jwt.secret}") String secret,
 @Value("${app.security.jwt.issuer}") String issuer,
                       @Value("${app.security.jwt.ttl-seconds}") long accessTtlSeconds,
@@ -67,6 +72,7 @@ public class JwtService {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
         this.auditService = auditService;
+        this.sessionService = sessionService;
         this.issuer = issuer;
         this.accessTtlSeconds = accessTtlSeconds;
         this.refreshTtlSeconds = refreshTtlSeconds;
@@ -76,13 +82,13 @@ public class JwtService {
         }
     }
 
-    public TokenResponse issue(User user) {
+    public TokenResponse issue(User user, String sessionId) {
         Instant now = Instant.now();
         return new TokenResponse(
-                encode(user, ACCESS_TOKEN_TYPE, now, accessTtlSeconds),
+                encode(user, ACCESS_TOKEN_TYPE, now, accessTtlSeconds, sessionId),
                 "Bearer",
                 accessTtlSeconds,
-                encode(user, REFRESH_TOKEN_TYPE, now, refreshTtlSeconds),
+                encode(user, REFRESH_TOKEN_TYPE, now, refreshTtlSeconds, sessionId),
                 refreshTtlSeconds);
     }
 
@@ -147,6 +153,11 @@ public class JwtService {
         }
 
         String userId = jwt.getSubject();
+        String sessionId = jwt.getClaimAsString(SESSION_CLAIM);
+        if (!sessionService.isUsable(userId, sessionId)) {
+            // sessao revogada (logout em outro dispositivo, exclusao, etc.)
+            throw new InvalidRefreshTokenException();
+        }
         String expectedVersion = jwt.getClaimAsString(TOKEN_VERSION_CLAIM);
         int expected;
         try {
@@ -161,7 +172,7 @@ public class JwtService {
                     .filter(User::isActive)
                     .filter(user -> user.getTokenVersion() == expected)
                     .orElseThrow(InvalidRefreshTokenException::new);
-            return issue(current);
+            return issue(current, sessionId);
         }
 
         // Rotacao atomica: incrementa tokenVersion apenas se o valor atual for igual
@@ -188,10 +199,11 @@ public class JwtService {
         User user = userRepository.findById(userId)
                 .filter(User::isActive)
                 .orElseThrow(InvalidRefreshTokenException::new);
-        return issue(user);
+        sessionService.touch(sessionId, user.getTokenVersion());
+        return issue(user, sessionId);
     }
 
-    private String encode(User user, String type, Instant issuedAt, long ttlSeconds) {
+    private String encode(User user, String type, Instant issuedAt, long ttlSeconds, String sessionId) {
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .issuer(issuer)
                 .subject(user.getId())
@@ -199,6 +211,9 @@ public class JwtService {
                 .expiresAt(issuedAt.plusSeconds(ttlSeconds))
                 .claim(TOKEN_TYPE_CLAIM, type)
                 .claim(ROLES_CLAIM, List.of(user.getRole().name()));
+        if (sessionId != null) {
+            claims.claim(SESSION_CLAIM, sessionId);
+        }
         if (REFRESH_TOKEN_TYPE.equals(type)) {
             claims.claim(TOKEN_VERSION_CLAIM, String.valueOf(user.getTokenVersion()));
         }

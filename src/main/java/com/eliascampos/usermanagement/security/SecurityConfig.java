@@ -156,8 +156,12 @@ public class SecurityConfig {
                     java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
                             "ROLE_" + user.getRole().name()));
 
-            return new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                    userId, null, authorities);
+            org.springframework.security.authentication.UsernamePasswordAuthenticationToken authentication =
+                    new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                            userId, null, authorities);
+            // guarda o JWT para o controller ler claims (ex.: sid da sessao)
+            authentication.setDetails(jwt);
+            return authentication;
         };
     }
 
