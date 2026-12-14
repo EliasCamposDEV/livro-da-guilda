@@ -9,9 +9,13 @@ import com.eliascampos.usermanagement.auth.TwoFactorService;
 import com.eliascampos.usermanagement.auth.dto.TwoFactorCodeRequest;
 import com.eliascampos.usermanagement.auth.dto.TwoFactorSetupResponse;
 import com.eliascampos.usermanagement.exception.ApiError;
+import com.eliascampos.usermanagement.exception.ResourceNotFoundException;
+import com.eliascampos.usermanagement.security.JwtService;
 import com.eliascampos.usermanagement.user.dto.ChangeEmailRequest;
 import com.eliascampos.usermanagement.user.dto.ChangePasswordRequest;
 import com.eliascampos.usermanagement.user.dto.MeExportResponse;
+import com.eliascampos.usermanagement.session.SessionService;
+import com.eliascampos.usermanagement.session.dto.SessionResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -27,6 +31,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -46,11 +51,14 @@ public class MeController {
     private final UserService userService;
     private final AuditService auditService;
     private final TwoFactorService twoFactorService;
+    private final SessionService sessionService;
 
-    public MeController(UserService userService, AuditService auditService, TwoFactorService twoFactorService) {
+    public MeController(UserService userService, AuditService auditService, TwoFactorService twoFactorService,
+                        SessionService sessionService) {
         this.userService = userService;
         this.auditService = auditService;
         this.twoFactorService = twoFactorService;
+        this.sessionService = sessionService;
     }
 
     @Operation(summary = "Exporta os dados da conta do usuário autenticado",
@@ -170,6 +178,58 @@ public class MeController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Authentication authentication) {
         userService.anonymizeAccount(authentication.getName());
+    }
+
+    @Operation(summary = "Lista as sessoes de login ativas",
+            description = "Mostra as sessoes de onde a conta ainda pode renovar o token, com aparelho, IP, "
+                    + "inicio, ultimo uso e qual delas fez esta requisicao. Sessoes revogadas ou barradas "
+                    + "por troca de senha nao aparecem.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Lista de sessoes ativas"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @GetMapping("/sessions")
+    public java.util.List<SessionResponse> sessions(Authentication authentication) {
+        String current = currentSessionId(authentication);
+        return sessionService.listActive(authentication.getName()).stream()
+                .map(session -> SessionResponse.from(session, current))
+                .toList();
+    }
+
+    @Operation(summary = "Revoga uma sessao de login",
+            description = "Marca a sessao como revogada: o refresh token dela para de funcionar na hora. "
+                    + "O access token ja emitido continua valendo ate expirar (1 h). Para encerrar a propria "
+                    + "sessao atual, use o id dela na lista.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Sessao revogada"),
+            @ApiResponse(responseCode = "401", description = "Token ausente ou invalido",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "403", description = "Na demo publica, escrita retorna 403 READ_ONLY_DEMO",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class))),
+            @ApiResponse(responseCode = "404", description = "Sessao nao encontrada para este usuario",
+                    content = @Content(mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ApiError.class)))
+    })
+    @DeleteMapping("/sessions/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeSession(@PathVariable String id, Authentication authentication) {
+        if (!sessionService.revoke(authentication.getName(), id)) {
+            throw new ResourceNotFoundException("Sessao nao encontrada");
+        }
+        auditService.record(AuditAction.SESSION_REVOKED, authentication.getName(),
+                userService.findById(authentication.getName()).email(),
+                java.util.Map.of("sessionId", id));
+    }
+
+    private static String currentSessionId(Authentication authentication) {
+        if (authentication != null && authentication.getDetails() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            return jwt.getClaimAsString(JwtService.SESSION_CLAIM);
+        }
+        return null;
     }
 
     @Operation(summary = "Inicia a configuracao do segundo fator (TOTP)",

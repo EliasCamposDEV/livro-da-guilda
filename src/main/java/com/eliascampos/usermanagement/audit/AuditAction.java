@@ -48,5 +48,8 @@ public enum AuditAction {
     RATE_LIMITED,
 
     @Schema(description = "Reuso de refresh token detectado")
-    REFRESH_TOKEN_REUSED
+    REFRESH_TOKEN_REUSED,
+
+    @Schema(description = "Sessao de login revogada")
+    SESSION_REVOKED
 }

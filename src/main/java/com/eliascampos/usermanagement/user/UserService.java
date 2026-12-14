@@ -58,12 +58,14 @@ public class UserService {
     private final EmailVerificationService emailVerificationService;
     private final PasswordPolicyService passwordPolicy;
     private final PasswordHistoryService passwordHistory;
+    private final com.eliascampos.usermanagement.session.SessionService sessionService;
 
     public UserService(UserRepository userRepository, MongoTemplate mongoTemplate,
                        PasswordEncoder passwordEncoder, AuditService auditService,
                        EmailVerificationService emailVerificationService,
                        PasswordPolicyService passwordPolicy,
-                       PasswordHistoryService passwordHistory) {
+                       PasswordHistoryService passwordHistory,
+                       com.eliascampos.usermanagement.session.SessionService sessionService) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
         this.passwordEncoder = passwordEncoder;
@@ -71,6 +73,7 @@ public class UserService {
         this.emailVerificationService = emailVerificationService;
         this.passwordPolicy = passwordPolicy;
         this.passwordHistory = passwordHistory;
+        this.sessionService = sessionService;
     }
 
     public UserResponse create(UserRequest request) {
@@ -257,6 +260,7 @@ public class UserService {
         String invalidPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
         user.anonymize(ANONYMIZED_NAME, anonymizedEmail, invalidPasswordHash);
         User saved = userRepository.save(user);
+        sessionService.deleteAll(saved.getId());
 
         auditService.record(AuditAction.USER_DELETED, saved, Map.of(
                 "userId", saved.getId(),
@@ -276,6 +280,7 @@ public class UserService {
         }
 
         userRepository.delete(user);
+        sessionService.deleteAll(user.getId());
         auditService.record(AuditAction.USER_DELETED, user, Map.of(
                 "name", user.getName(),
                 "email", user.getEmail(),

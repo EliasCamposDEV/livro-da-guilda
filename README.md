@@ -111,6 +111,7 @@ Senha atual errada devolve `400` com `code: INVALID_PASSWORD`.
 - `/auth/login` bloqueia após 5 tentativas erradas por e-mail e IP em 15 minutos (`429 TOO_MANY_ATTEMPTS`). Além disso, a conta é bloqueada progressivamente somando falhas de qualquer IP: 5 em 15 min, 10 em 1 h e 20 em 24 h.
 - Segundo fator (TOTP, compatível com Google Authenticator/Authy): configure em `/api/v1/me/2fa/setup` e ative em `/enable`. Com 2FA ativo, `/auth/login` responde `202` com `challengeToken` (sem tokens) e o par de tokens só sai de `POST /auth/2fa` com o código válido. O desafio dura 5 min e é rejeitado se o `tokenVersion` mudou (troca de senha). Erros de código contam no limite por conta (5 em 15 min → `429`), e cada falha é auditada como `TWO_FACTOR_FAILED`.
 - CORS é desligado por padrão. Libere origens com `CORS_ALLOWED_ORIGINS`, separadas por vírgula.
+- Sessões de login: cada login cria uma sessão na coleção `sessoes` e o refresh token leva o id dela (`sid`). `GET /api/v1/me/sessions` lista as sessões ativas com aparelho, IP, início e último uso, marcando a atual. `DELETE /api/v1/me/sessions/{id}` revoga uma sessão do próprio usuário e audita `SESSION_REVOKED`. A revogação derruba o refresh na hora; o access token já emitido continua valendo até expirar (1 h). Trocar a senha esconde as sessões antigas porque o `tokenVersion` subiu.
 - Deploy, backup e rotação de segredo: [docs/operacao.md](docs/operacao.md).
 
 ## Recuperação de senha
@@ -152,6 +153,8 @@ Base: `/api/v1/users`
 | POST | `/api/v1/me/2fa/setup` | Gera segredo TOTP pendente e devolve `secret` + `otpauthUri` para o QR code; não ativa sozinho; 400 se já ativo |
 | POST | `/api/v1/me/2fa/enable` | Ativa o 2FA confirmando um código TOTP do segredo pendente; audita `TWO_FACTOR_ENABLED` |
 | POST | `/api/v1/me/2fa/disable` | Desativa o 2FA exigindo um código válido; descarta o segredo; audita `TWO_FACTOR_DISABLED` |
+| GET | `/api/v1/me/sessions` | Lista as sessões de login ativas do próprio usuário, com aparelho, IP, início, último uso e `current` na que fez a requisição |
+| DELETE | `/api/v1/me/sessions/{id}` | Revoga uma sessão do próprio usuário; o refresh daquela sessão passa a ser recusado; audita `SESSION_REVOKED`; 404 se a sessão não for dele |
 | GET | `/api/v1/me/audit` | Lista os eventos de auditoria do próprio usuário (alvo ou autor), com paginação por cursor e filtros `action`, `from`, `to`, `cursor`, `limit` |
 | GET | `/api/v1/me/export` | Exporta os dados da conta autenticada em JSON; resposta `Cache-Control: no-store`; cobre perfil de conta e até 50 eventos de auditoria recentes do próprio usuário, sem hashes, tokens ou segredos |
 | DELETE | `/api/v1/me` | Anonimiza a conta autenticada: nome/e-mail são substituídos, verificação/reset pendentes são limpos, `active=false`, `passwordHash` recebe hash BCrypt de valor aleatório, `tokenVersion` incrementa e `updatedAt` atualiza; `role` e histórico de auditoria permanecem; responde 204 e invalida tokens; na demo retorna 403 `READ_ONLY_DEMO` |

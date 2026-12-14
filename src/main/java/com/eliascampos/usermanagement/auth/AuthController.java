@@ -15,6 +15,8 @@ import com.eliascampos.usermanagement.audit.AuditAction;
 import com.eliascampos.usermanagement.audit.AuditService;
 import com.eliascampos.usermanagement.user.User;
 import com.eliascampos.usermanagement.user.UserService;
+import com.eliascampos.usermanagement.session.SessionService;
+import com.eliascampos.usermanagement.session.UserSession;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -56,6 +58,7 @@ public class AuthController {
     private final AuditService auditService;
     private final EmailVerificationService emailVerificationService;
     private final TwoFactorService twoFactorService;
+    private final SessionService sessionService;
     private final boolean singleSession;
     private final boolean requireEmailVerification;
 
@@ -65,6 +68,7 @@ public class AuthController {
                           AuditService auditService,
                           EmailVerificationService emailVerificationService,
                           TwoFactorService twoFactorService,
+                          SessionService sessionService,
                           @Value("${app.security.single-session:true}") boolean singleSession,
                           @Value("${app.security.email-verification.require:false}") boolean requireEmailVerification) {
         this.authenticationManager = authenticationManager;
@@ -76,6 +80,7 @@ public class AuthController {
         this.auditService = auditService;
         this.emailVerificationService = emailVerificationService;
         this.twoFactorService = twoFactorService;
+        this.sessionService = sessionService;
         this.singleSession = singleSession;
         this.requireEmailVerification = requireEmailVerification;
     }
@@ -157,7 +162,10 @@ public class AuthController {
             if (singleSession) {
                 userService.onSuccessfulLogin(principal.getUser());
             }
-            return ResponseEntity.ok(jwtService.issue(principal.getUser()));
+            User current = principal.getUser();
+            UserSession session = sessionService.start(current.getId(),
+                    httpRequest.getHeader("User-Agent"), ip, current.getTokenVersion());
+            return ResponseEntity.ok(jwtService.issue(current, session.getId()));
         }
     }
 
@@ -207,7 +215,9 @@ public class AuthController {
         if (singleSession) {
             userService.onSuccessfulLogin(user);
         }
-        return jwtService.issue(user);
+        UserSession session = sessionService.start(user.getId(),
+                servletRequest.getHeader("User-Agent"), ip, user.getTokenVersion());
+        return jwtService.issue(user, session.getId());
     }
 
     @Operation(summary = "Invalida os refresh tokens do usuário autenticado",
@@ -225,7 +235,19 @@ public class AuthController {
         String ip = servletRequest.getRemoteAddr() == null ? "unknown" : servletRequest.getRemoteAddr();
         refreshRateLimiter.check("logout:" + ip);
         refreshRateLimiter.record("logout:" + ip);
+        String sessionId = sessionIdOf(authentication);
+        if (sessionId != null) {
+            sessionService.revoke(authentication.getName(), sessionId);
+        }
         userService.logout(authentication.getName(), singleSession);
+    }
+
+    /** Id da sessao carregado no access token, quando presente. */
+    private static String sessionIdOf(Authentication authentication) {
+        if (authentication != null && authentication.getDetails() instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            return jwt.getClaimAsString(JwtService.SESSION_CLAIM);
+        }
+        return null;
     }
 
     @Operation(summary = "Troca o refresh token por um novo access token",
